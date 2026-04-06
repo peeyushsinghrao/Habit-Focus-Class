@@ -10,12 +10,12 @@ interface ThemeContextType {
 }
 
 const ThemeContext = createContext<ThemeContextType>({
-  userTheme: "dark",
+  userTheme: "light",
   setUserTheme: async () => {},
 });
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [userTheme, setUserThemeState] = useState<UserTheme>("dark");
+  const [userTheme, setUserThemeState] = useState<UserTheme>("light");
 
   useEffect(() => {
     AsyncStorage.getItem(THEME_KEY).then((val) => {

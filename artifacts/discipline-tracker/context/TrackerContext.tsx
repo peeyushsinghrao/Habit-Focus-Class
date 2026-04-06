@@ -57,6 +57,7 @@ interface TrackerContextType {
   toggleBodyExercise: () => Promise<void>;
   toggleJawlineExercise: () => Promise<void>;
   toggleHeightExercise: () => Promise<void>;
+  toggleHabitForDay: (day: number, habitKey: string) => Promise<void>;
   updateNotes: (notes: string) => Promise<void>;
   setExamDate: (date: string) => Promise<void>;
   setNotificationsEnabled: (enabled: boolean) => Promise<void>;
@@ -193,6 +194,20 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     await save(ns);
   }, [state, save]);
 
+  const toggleHabitForDay = useCallback(async (dayNum: number, habitKey: string) => {
+    if (!state) return;
+    const valid = ["studyCompleted", "homeworkDone", "bodyExercise", "jawlineExercise", "heightExercise"];
+    if (!valid.includes(habitKey)) return;
+    const days = state.days.map((d) => {
+      if (d.day !== dayNum) return d;
+      const up = { ...d, [habitKey]: !(d[habitKey as keyof DayRecord] as boolean) };
+      return { ...up, status: computeStatus(up) };
+    });
+    const ns = { ...state, days };
+    setState(ns);
+    await save(ns);
+  }, [state, save]);
+
   const setExamDate = useCallback(async (examDate: string) => {
     if (!state) return;
     const ns = { ...state, examDate };
@@ -283,6 +298,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       toggleBodyExercise: () => updateToday("bodyExercise"),
       toggleJawlineExercise: () => updateToday("jawlineExercise"),
       toggleHeightExercise: () => updateToday("heightExercise"),
+      toggleHabitForDay,
       updateNotes,
       setExamDate,
       setNotificationsEnabled,

@@ -26,7 +26,7 @@ export default function TabLayout() {
         },
         tabBarBackground: () =>
           isIOS ? (
-            <BlurView intensity={80} tint="dark" style={StyleSheet.absoluteFill} />
+            <BlurView intensity={80} tint="light" style={StyleSheet.absoluteFill} />
           ) : isWeb ? (
             <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.card }]} />
           ) : null,
@@ -40,22 +40,8 @@ export default function TabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: "Home",
-          tabBarIcon: ({ color, size }) => <Feather name="home" size={size ?? 22} color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="study"
-        options={{
-          title: "Study",
-          tabBarIcon: ({ color, size }) => <Feather name="book-open" size={size ?? 22} color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="fitness"
-        options={{
-          title: "Fitness",
-          tabBarIcon: ({ color, size }) => <Feather name="zap" size={size ?? 22} color={color} />,
+          title: "Tracker",
+          tabBarIcon: ({ color, size }) => <Feather name="grid" size={size ?? 22} color={color} />,
         }}
       />
       <Tabs.Screen
@@ -72,6 +58,8 @@ export default function TabLayout() {
           tabBarIcon: ({ color, size }) => <Feather name="settings" size={size ?? 22} color={color} />,
         }}
       />
+      <Tabs.Screen name="study" options={{ href: null }} />
+      <Tabs.Screen name="fitness" options={{ href: null }} />
     </Tabs>
   );
 }

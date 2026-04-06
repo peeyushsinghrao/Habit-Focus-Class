@@ -1,8 +1,8 @@
 import { Feather } from "@expo/vector-icons";
 import React from "react";
 import {
-  FlatList,
   Platform,
+  ScrollView,
   Share,
   StyleSheet,
   Text,
@@ -10,37 +10,55 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { CalendarView } from "@/components/CalendarView";
 import { SetupModal } from "@/components/SetupModal";
-import { DayRecord, DayStatus, useTracker } from "@/context/TrackerContext";
+import { useTracker } from "@/context/TrackerContext";
 import { useColors } from "@/hooks/useColors";
 
-function DayRow({ item }: { item: DayRecord }) {
+const HABITS = [
+  { key: "studyCompleted", label: "Study Done", icon: "book" },
+  { key: "homeworkDone", label: "Homework", icon: "edit-3" },
+  { key: "bodyExercise", label: "Body Exercise", icon: "activity" },
+  { key: "jawlineExercise", label: "Jawline", icon: "smile" },
+  { key: "heightExercise", label: "Height", icon: "arrow-up" },
+] as const;
+
+function HabitProgressBar({
+  label,
+  icon,
+  done,
+  total,
+}: {
+  label: string;
+  icon: string;
+  done: number;
+  total: number;
+}) {
   const colors = useColors();
-  const cfg: Record<DayStatus, { label: string; color: string; bg: string }> = {
-    complete: { label: "Complete", color: colors.complete, bg: colors.complete + "22" },
-    partial: { label: "Partial", color: colors.partial, bg: colors.partial + "22" },
-    missed: { label: "Missed", color: colors.missed, bg: colors.missed + "22" },
-    upcoming: { label: "Upcoming", color: colors.mutedForeground, bg: colors.secondary },
-  };
-  const c = cfg[item.status];
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
   return (
-    <View style={[styles.dayRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
-      <View style={[styles.dayNum, { backgroundColor: colors.secondary }]}>
-        <Text style={[styles.dayNumText, { color: colors.mutedForeground }]}>{item.day}</Text>
+    <View style={styles.habitBar}>
+      <View style={styles.habitBarTop}>
+        <View style={styles.habitBarLeft}>
+          <Feather name={icon as any} size={14} color={colors.primary} />
+          <Text style={[styles.habitBarLabel, { color: colors.foreground }]}>{label}</Text>
+        </View>
+        <Text style={[styles.habitBarCount, { color: colors.primary }]}>
+          {done}/{total}
+        </Text>
       </View>
-      <View style={styles.dayMid}>
-        <Text style={[styles.dayTitle, { color: colors.foreground }]}>Day {item.day}</Text>
-        {item.date ? (
-          <Text style={[styles.dayDate, { color: colors.mutedForeground }]}>
-            {new Date(item.date + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
-          </Text>
-        ) : null}
+      <View style={[styles.barTrack, { backgroundColor: colors.muted }]}>
+        <View
+          style={[
+            styles.barFill,
+            {
+              width: `${pct}%` as any,
+              backgroundColor:
+                pct === 100 ? colors.complete : pct > 60 ? colors.primary : pct > 30 ? colors.partial : colors.missed,
+            },
+          ]}
+        />
       </View>
-      <View style={[styles.badge, { backgroundColor: c.bg }]}>
-        <View style={[styles.dot, { backgroundColor: c.color }]} />
-        <Text style={[styles.badgeText, { color: c.color }]}>{c.label}</Text>
-      </View>
+      <Text style={[styles.barPct, { color: colors.mutedForeground }]}>{pct}%</Text>
     </View>
   );
 }
@@ -48,20 +66,12 @@ function DayRow({ item }: { item: DayRecord }) {
 export default function ProgressScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { isSetupComplete, days, completedCount, totalDays, currentDay, startDate, streak } = useTracker();
+  const {
+    isSetupComplete, days, completedCount, totalDays, currentDay, streak, level,
+  } = useTracker();
 
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
-
-  const handleExport = async () => {
-    const lines = days
-      .filter((d) => d.day <= Math.min(currentDay, totalDays))
-      .map((d) => `Day ${d.day} (${d.date}): ${d.status.charAt(0).toUpperCase() + d.status.slice(1)}`);
-    const text = `Discipline Tracker – Class 10\nProgress Report\n\n${completedCount}/${totalDays} days completed\nCurrent streak: ${streak} days\n\n${lines.join("\n")}`;
-    try {
-      await Share.share({ message: text });
-    } catch {}
-  };
 
   if (!isSetupComplete) {
     return (
@@ -71,158 +81,148 @@ export default function ProgressScreen() {
     );
   }
 
+  const tracked = Math.min(currentDay, totalDays);
+  const pct = totalDays > 0 ? Math.round((completedCount / totalDays) * 100) : 0;
   const partialCount = days.filter((d) => d.status === "partial").length;
   const missedCount = days.filter((d) => d.status === "missed").length;
-  const pct = totalDays > 0 ? Math.round((completedCount / totalDays) * 100) : 0;
 
-  const last7 = days.filter((d) => d.day >= Math.max(1, Math.min(currentDay, totalDays) - 6) && d.day <= Math.min(currentDay, totalDays));
+  const habitStats = HABITS.map((h) => ({
+    ...h,
+    done: days.filter((d) => d.day <= tracked && (d[h.key as keyof typeof d] as boolean)).length,
+    total: tracked,
+  }));
+
+  const handleShare = async () => {
+    const lines = HABITS.map((h) => {
+      const done = days.filter((d) => d.day <= tracked && (d[h.key as keyof typeof d] as boolean)).length;
+      return `${h.label}: ${done}/${tracked} (${Math.round((done / Math.max(tracked, 1)) * 100)}%)`;
+    });
+    const text = `Discipline Tracker – Class 10\n\nOverall: ${completedCount}/${totalDays} days (${pct}%)\nStreak: ${streak} days\n\n${lines.join("\n")}`;
+    try { await Share.share({ message: text }); } catch {}
+  };
 
   return (
-    <FlatList
-      data={days}
-      keyExtractor={(item) => item.day.toString()}
-      showsVerticalScrollIndicator={false}
+    <ScrollView
       style={[styles.screen, { backgroundColor: colors.background }]}
       contentContainerStyle={[styles.content, { paddingTop: topPad + 12, paddingBottom: bottomPad + 90 }]}
-      ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
-      ListHeaderComponent={
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={styles.headerRow}>
         <View>
-          <View style={styles.headerRow}>
-            <View>
-              <Text style={[styles.screenTag, { color: colors.mutedForeground }]}>
-                {Math.min(currentDay, totalDays)} of {totalDays} tracked
-              </Text>
-              <Text style={[styles.screenTitle, { color: colors.foreground }]}>Progress</Text>
-            </View>
-            <TouchableOpacity
-              style={[styles.exportBtn, { backgroundColor: colors.secondary, borderColor: colors.border }]}
-              onPress={handleExport}
-              activeOpacity={0.75}
-            >
-              <Feather name="share" size={16} color={colors.mutedForeground} />
-            </TouchableOpacity>
-          </View>
-
-          {/* Big stat card */}
-          <View style={[styles.bigCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <View style={styles.bigStat}>
-              <Text style={[styles.bigNum, { color: colors.primary }]}>{completedCount}</Text>
-              <Text style={[styles.bigSlash, { color: colors.mutedForeground }]}>/{totalDays}</Text>
-            </View>
-            <Text style={[styles.bigLabel, { color: colors.mutedForeground }]}>days completed</Text>
-            <View style={[styles.progressBar, { backgroundColor: colors.track }]}>
-              <View style={[styles.progressFill, { width: `${pct}%` as any, backgroundColor: colors.primary }]} />
-            </View>
-            <View style={styles.statsRow}>
-              {[
-                { label: "Complete", val: completedCount, color: colors.complete },
-                { label: "Partial", val: partialCount, color: colors.partial },
-                { label: "Missed", val: missedCount, color: colors.missed },
-              ].map((s) => (
-                <View key={s.label} style={styles.statItem}>
-                  <Text style={[styles.statVal, { color: s.color }]}>{s.val}</Text>
-                  <Text style={[styles.statLbl, { color: colors.mutedForeground }]}>{s.label}</Text>
-                </View>
-              ))}
-            </View>
-          </View>
-
-          {/* Weekly summary */}
-          {last7.length > 0 && (
-            <View style={[styles.weekCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Last 7 Days</Text>
-              <View style={styles.weekDots}>
-                {last7.map((d) => {
-                  const dotColor =
-                    d.status === "complete" ? colors.complete
-                    : d.status === "partial" ? colors.partial
-                    : d.status === "missed" ? colors.missed
-                    : colors.track;
-                  return (
-                    <View key={d.day} style={styles.weekDotCol}>
-                      <View style={[styles.weekDot, { backgroundColor: dotColor }]} />
-                      <Text style={[styles.weekDotDay, { color: colors.mutedForeground }]}>{d.day}</Text>
-                    </View>
-                  );
-                })}
-              </View>
-            </View>
-          )}
-
-          {/* Calendar */}
-          <CalendarView days={days} startDate={startDate} totalDays={totalDays} />
-
-          <Text style={[styles.sectionTitle, { color: colors.foreground, marginBottom: 12 }]}>Day by Day</Text>
+          <Text style={[styles.screenTag, { color: colors.mutedForeground }]}>Overall Progress</Text>
+          <Text style={[styles.screenTitle, { color: colors.foreground }]}>Statistics</Text>
         </View>
-      }
-      renderItem={({ item }) => <DayRow item={item} />}
-    />
+        <TouchableOpacity
+          style={[styles.shareBtn, { backgroundColor: colors.secondary, borderColor: colors.border }]}
+          onPress={handleShare}
+          activeOpacity={0.75}
+        >
+          <Feather name="share" size={16} color={colors.mutedForeground} />
+        </TouchableOpacity>
+      </View>
+
+      {/* Big completion card */}
+      <View style={[styles.bigCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={styles.bigRow}>
+          <View>
+            <Text style={[styles.bigPct, { color: colors.primary }]}>{pct}%</Text>
+            <Text style={[styles.bigLabel, { color: colors.mutedForeground }]}>overall completion</Text>
+          </View>
+          <View style={styles.bigStats}>
+            <View style={styles.bigStatItem}>
+              <Text style={[styles.bigStatVal, { color: colors.complete }]}>{completedCount}</Text>
+              <Text style={[styles.bigStatLbl, { color: colors.mutedForeground }]}>Complete</Text>
+            </View>
+            <View style={styles.bigStatItem}>
+              <Text style={[styles.bigStatVal, { color: colors.partial }]}>{partialCount}</Text>
+              <Text style={[styles.bigStatLbl, { color: colors.mutedForeground }]}>Partial</Text>
+            </View>
+            <View style={styles.bigStatItem}>
+              <Text style={[styles.bigStatVal, { color: colors.missed }]}>{missedCount}</Text>
+              <Text style={[styles.bigStatLbl, { color: colors.mutedForeground }]}>Missed</Text>
+            </View>
+          </View>
+        </View>
+        <View style={[styles.progressTrack, { backgroundColor: colors.muted }]}>
+          <View style={[styles.progressFill, { width: `${pct}%` as any, backgroundColor: colors.primary }]} />
+        </View>
+        <Text style={[styles.progressHint, { color: colors.mutedForeground }]}>
+          {completedCount} of {totalDays} days fully completed · {tracked} days tracked
+        </Text>
+      </View>
+
+      {/* Streak + Level card */}
+      <View style={[styles.rowCards]}>
+        <View style={[styles.halfCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={styles.streakEmoji}>🔥</Text>
+          <Text style={[styles.halfVal, { color: colors.primary }]}>{streak}</Text>
+          <Text style={[styles.halfLabel, { color: colors.mutedForeground }]}>day streak</Text>
+        </View>
+        <View style={[styles.halfCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={styles.streakEmoji}>
+            {level === "Master" ? "👑" : level === "Disciplined" ? "⚡" : level === "Focused" ? "🔥" : "🌱"}
+          </Text>
+          <Text style={[styles.halfVal, { color: colors.primary, fontSize: 18 }]}>{level}</Text>
+          <Text style={[styles.halfLabel, { color: colors.mutedForeground }]}>current level</Text>
+        </View>
+      </View>
+
+      {/* Per-habit breakdown */}
+      <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Per Habit Breakdown</Text>
+      <View style={[styles.habitCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        {habitStats.map((h, i) => (
+          <React.Fragment key={h.key}>
+            {i > 0 && <View style={[styles.separator, { backgroundColor: colors.border }]} />}
+            <HabitProgressBar label={h.label} icon={h.icon} done={h.done} total={h.total} />
+          </React.Fragment>
+        ))}
+      </View>
+
+      {/* Best streak calculation */}
+      <View style={[styles.tipCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <Feather name="info" size={14} color={colors.mutedForeground} />
+        <Text style={[styles.tipText, { color: colors.mutedForeground }]}>
+          Tap any cell in the Tracker grid to mark a habit as done or undone for any day.
+        </Text>
+      </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { paddingHorizontal: 20 },
-  headerRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    marginBottom: 16,
-  },
+  headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 },
   screenTag: { fontSize: 12, fontFamily: "Inter_500Medium", letterSpacing: 0.4, marginBottom: 3 },
   screenTitle: { fontSize: 26, fontFamily: "Inter_700Bold" },
-  exportBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  bigCard: { borderRadius: 20, borderWidth: 1, padding: 22, marginBottom: 14 },
-  bigStat: { flexDirection: "row", alignItems: "flex-end" },
-  bigNum: { fontSize: 56, fontFamily: "Inter_700Bold", lineHeight: 60 },
-  bigSlash: { fontSize: 28, fontFamily: "Inter_400Regular", marginBottom: 6, marginLeft: 4 },
-  bigLabel: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 2, marginBottom: 16 },
-  progressBar: { height: 8, borderRadius: 4, overflow: "hidden", marginBottom: 18 },
+  shareBtn: { width: 40, height: 40, borderRadius: 12, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  bigCard: { borderRadius: 20, borderWidth: 1, padding: 20, marginBottom: 14 },
+  bigRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 },
+  bigPct: { fontSize: 52, fontFamily: "Inter_700Bold", lineHeight: 56 },
+  bigLabel: { fontSize: 12, fontFamily: "Inter_400Regular" },
+  bigStats: { gap: 8, alignItems: "flex-end" },
+  bigStatItem: { alignItems: "flex-end" },
+  bigStatVal: { fontSize: 20, fontFamily: "Inter_700Bold" },
+  bigStatLbl: { fontSize: 10, fontFamily: "Inter_400Regular" },
+  progressTrack: { height: 8, borderRadius: 4, overflow: "hidden", marginBottom: 8 },
   progressFill: { height: "100%", borderRadius: 4 },
-  statsRow: { flexDirection: "row", justifyContent: "space-around" },
-  statItem: { alignItems: "center" },
-  statVal: { fontSize: 22, fontFamily: "Inter_700Bold" },
-  statLbl: { fontSize: 11, fontFamily: "Inter_400Regular", marginTop: 2 },
-  weekCard: { borderRadius: 16, borderWidth: 1, padding: 16, marginBottom: 14 },
-  sectionTitle: { fontSize: 16, fontFamily: "Inter_600SemiBold" },
-  weekDots: { flexDirection: "row", gap: 6, marginTop: 12, flexWrap: "wrap" },
-  weekDotCol: { alignItems: "center", gap: 4 },
-  weekDot: { width: 28, height: 28, borderRadius: 8 },
-  weekDotDay: { fontSize: 10, fontFamily: "Inter_500Medium" },
-  dayRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderRadius: 14,
-    borderWidth: 1,
-    padding: 14,
-    gap: 12,
-  },
-  dayNum: {
-    width: 38,
-    height: 38,
-    borderRadius: 11,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  dayNumText: { fontSize: 14, fontFamily: "Inter_700Bold" },
-  dayMid: { flex: 1 },
-  dayTitle: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
-  dayDate: { fontSize: 12, fontFamily: "Inter_400Regular", marginTop: 1 },
-  badge: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 20,
-    gap: 5,
-  },
-  dot: { width: 6, height: 6, borderRadius: 3 },
-  badgeText: { fontSize: 11, fontFamily: "Inter_600SemiBold" },
+  progressHint: { fontSize: 11, fontFamily: "Inter_400Regular" },
+  rowCards: { flexDirection: "row", gap: 12, marginBottom: 20 },
+  halfCard: { flex: 1, borderRadius: 16, borderWidth: 1, padding: 16, alignItems: "center", gap: 4 },
+  streakEmoji: { fontSize: 24 },
+  halfVal: { fontSize: 28, fontFamily: "Inter_700Bold" },
+  halfLabel: { fontSize: 11, fontFamily: "Inter_400Regular" },
+  sectionTitle: { fontSize: 16, fontFamily: "Inter_600SemiBold", marginBottom: 12 },
+  habitCard: { borderRadius: 16, borderWidth: 1, padding: 16, marginBottom: 14 },
+  separator: { height: 1, marginVertical: 10 },
+  habitBar: { gap: 6 },
+  habitBarTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  habitBarLeft: { flexDirection: "row", alignItems: "center", gap: 8 },
+  habitBarLabel: { fontSize: 13, fontFamily: "Inter_500Medium" },
+  habitBarCount: { fontSize: 13, fontFamily: "Inter_700Bold" },
+  barTrack: { height: 6, borderRadius: 3, overflow: "hidden" },
+  barFill: { height: "100%", borderRadius: 3 },
+  barPct: { fontSize: 10, fontFamily: "Inter_400Regular" },
+  tipCard: { flexDirection: "row", gap: 10, borderRadius: 12, borderWidth: 1, padding: 14, alignItems: "flex-start" },
+  tipText: { fontSize: 12, fontFamily: "Inter_400Regular", flex: 1, lineHeight: 18 },
 });

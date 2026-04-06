@@ -4,10 +4,13 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 
 export type DayStatus = "complete" | "partial" | "missed" | "upcoming";
+export type Level = "Beginner" | "Focused" | "Disciplined" | "Master";
+export type TodayStatus = "on-track" | "almost" | "missed";
 
 export interface DayRecord {
   day: number;
@@ -17,6 +20,7 @@ export interface DayRecord {
   bodyExercise: boolean;
   jawlineExercise: boolean;
   heightExercise: boolean;
+  notes: string;
   status: DayStatus;
 }
 
@@ -24,6 +28,9 @@ interface TrackerState {
   totalDays: number;
   startDate: string;
   days: DayRecord[];
+  examDate: string;
+  notificationsEnabled: boolean;
+  notificationTime: string;
 }
 
 interface TrackerContextType {
@@ -31,31 +38,39 @@ interface TrackerContextType {
   isSetupComplete: boolean;
   totalDays: number;
   startDate: string;
+  examDate: string;
+  notificationsEnabled: boolean;
+  notificationTime: string;
   currentDay: number;
   days: DayRecord[];
   todayRecord: DayRecord | null;
   completedCount: number;
+  streak: number;
+  level: Level;
+  todayScore: number;
+  todayStatus: TodayStatus;
+  examDaysLeft: number | null;
   setupTracker: (numDays: number) => Promise<void>;
+  resetTracker: () => Promise<void>;
   toggleStudyCompleted: () => Promise<void>;
   toggleHomeworkDone: () => Promise<void>;
   toggleBodyExercise: () => Promise<void>;
   toggleJawlineExercise: () => Promise<void>;
   toggleHeightExercise: () => Promise<void>;
+  updateNotes: (notes: string) => Promise<void>;
+  setExamDate: (date: string) => Promise<void>;
+  setNotificationsEnabled: (enabled: boolean) => Promise<void>;
+  setNotificationTime: (time: string) => Promise<void>;
 }
 
-const STORAGE_KEY = "discipline_tracker_state";
+const STORAGE_KEY = "dt_state_v2";
+const TOTAL_TASKS = 5;
 
-function computeStatus(record: Omit<DayRecord, "status">): DayStatus {
-  const allTasks = [
-    record.studyCompleted,
-    record.homeworkDone,
-    record.bodyExercise,
-    record.jawlineExercise,
-    record.heightExercise,
-  ];
-  const checkedCount = allTasks.filter(Boolean).length;
-  if (checkedCount === 5) return "complete";
-  if (checkedCount > 0) return "partial";
+function computeStatus(r: Omit<DayRecord, "status">): DayStatus {
+  const tasks = [r.studyCompleted, r.homeworkDone, r.bodyExercise, r.jawlineExercise, r.heightExercise];
+  const done = tasks.filter(Boolean).length;
+  if (done === TOTAL_TASKS) return "complete";
+  if (done > 0) return "partial";
   return "missed";
 }
 
@@ -64,52 +79,50 @@ function getCurrentDay(startDate: string): number {
   start.setHours(0, 0, 0, 0);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const diff = Math.floor(
-    (today.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)
-  );
-  return diff + 1;
+  return Math.floor((today.getTime() - start.getTime()) / 86400000) + 1;
 }
 
-function buildDayRecords(
-  totalDays: number,
-  startDate: string,
-  existing: DayRecord[]
-): DayRecord[] {
-  const existingMap = new Map(existing.map((d) => [d.day, d]));
-  const currentDay = getCurrentDay(startDate);
-  const records: DayRecord[] = [];
+function migrateRecord(r: any): DayRecord {
+  return {
+    day: r.day ?? 1,
+    date: r.date ?? "",
+    studyCompleted: r.studyCompleted ?? false,
+    homeworkDone: r.homeworkDone ?? false,
+    bodyExercise: r.bodyExercise ?? false,
+    jawlineExercise: r.jawlineExercise ?? false,
+    heightExercise: r.heightExercise ?? false,
+    notes: r.notes ?? "",
+    status: r.status ?? "missed",
+  };
+}
 
+function buildDays(totalDays: number, startDate: string, existing: DayRecord[]): DayRecord[] {
+  const map = new Map(existing.map((d) => [d.day, d]));
+  const current = getCurrentDay(startDate);
+  const result: DayRecord[] = [];
   for (let i = 1; i <= totalDays; i++) {
-    const start = new Date(startDate);
-    start.setHours(0, 0, 0, 0);
-    const dayDate = new Date(start);
-    dayDate.setDate(dayDate.getDate() + (i - 1));
-    const dateStr = dayDate.toISOString().split("T")[0] ?? "";
-
-    if (existingMap.has(i)) {
-      const ex = existingMap.get(i)!;
-      if (i < currentDay) {
-        records.push({ ...ex, status: computeStatus(ex) });
-      } else if (i === currentDay) {
-        records.push({ ...ex, status: computeStatus(ex) });
-      } else {
-        records.push({ ...ex, status: "upcoming" });
-      }
+    const s = new Date(startDate);
+    s.setHours(0, 0, 0, 0);
+    s.setDate(s.getDate() + i - 1);
+    const date = s.toISOString().split("T")[0] ?? "";
+    if (map.has(i)) {
+      const ex = map.get(i)!;
+      result.push({ ...ex, status: i <= current ? computeStatus(ex) : "upcoming" });
     } else {
-      const rec: DayRecord = {
+      result.push({
         day: i,
-        date: dateStr,
+        date,
         studyCompleted: false,
         homeworkDone: false,
         bodyExercise: false,
         jawlineExercise: false,
         heightExercise: false,
-        status: i < currentDay ? "missed" : "upcoming",
-      };
-      records.push(rec);
+        notes: "",
+        status: i < current ? "missed" : "upcoming",
+      });
     }
   }
-  return records;
+  return result;
 }
 
 const TrackerContext = createContext<TrackerContextType | null>(null);
@@ -119,95 +132,162 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<TrackerState | null>(null);
 
   useEffect(() => {
-    loadState();
-  }, []);
-
-  const loadState = async () => {
-    try {
-      const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    AsyncStorage.getItem(STORAGE_KEY).then((raw) => {
       if (raw) {
-        const parsed: TrackerState = JSON.parse(raw);
-        const refreshed = {
-          ...parsed,
-          days: buildDayRecords(parsed.totalDays, parsed.startDate, parsed.days),
-        };
-        setState(refreshed);
+        try {
+          const p = JSON.parse(raw) as TrackerState;
+          setState({
+            ...p,
+            examDate: p.examDate ?? "",
+            notificationsEnabled: p.notificationsEnabled ?? false,
+            notificationTime: p.notificationTime ?? "20:00",
+            days: buildDays(p.totalDays, p.startDate, (p.days ?? []).map(migrateRecord)),
+          });
+        } catch {}
       }
-    } catch (e) {
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const saveState = useCallback(async (newState: TrackerState) => {
-    try {
-      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(newState));
-    } catch (e) {}
+    }).finally(() => setIsLoading(false));
   }, []);
 
-  const setupTracker = useCallback(
-    async (numDays: number) => {
-      const startDate = new Date().toISOString().split("T")[0]!;
-      const newState: TrackerState = {
-        totalDays: numDays,
-        startDate,
-        days: buildDayRecords(numDays, startDate, []),
-      };
-      setState(newState);
-      await saveState(newState);
-    },
-    [saveState]
-  );
+  const save = useCallback(async (s: TrackerState) => {
+    try { await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch {}
+  }, []);
 
-  const getCurrentDayRecord = (): DayRecord | null => {
-    if (!state) return null;
-    const currentDay = getCurrentDay(state.startDate);
-    return state.days.find((d) => d.day === currentDay) ?? null;
-  };
+  const setupTracker = useCallback(async (numDays: number) => {
+    const startDate = new Date().toISOString().split("T")[0]!;
+    const ns: TrackerState = {
+      totalDays: numDays,
+      startDate,
+      days: buildDays(numDays, startDate, []),
+      examDate: "",
+      notificationsEnabled: false,
+      notificationTime: "20:00",
+    };
+    setState(ns);
+    await save(ns);
+  }, [save]);
 
-  const updateTodayField = useCallback(
-    async (field: keyof Omit<DayRecord, "day" | "date" | "status">) => {
-      if (!state) return;
-      const currentDay = getCurrentDay(state.startDate);
-      const updatedDays = state.days.map((d) => {
-        if (d.day === currentDay) {
-          const updated = { ...d, [field]: !d[field] };
-          return { ...updated, status: computeStatus(updated) };
-        }
-        return d;
-      });
-      const newState = { ...state, days: updatedDays };
-      setState(newState);
-      await saveState(newState);
-    },
-    [state, saveState]
-  );
+  const resetTracker = useCallback(async () => {
+    await AsyncStorage.removeItem(STORAGE_KEY);
+    setState(null);
+  }, []);
 
-  const isSetupComplete = state !== null;
+  const updateToday = useCallback(async (field: keyof Omit<DayRecord, "day"|"date"|"status"|"notes">) => {
+    if (!state) return;
+    const curr = getCurrentDay(state.startDate);
+    const days = state.days.map((d) => {
+      if (d.day !== curr) return d;
+      const up = { ...d, [field]: !d[field] };
+      return { ...up, status: computeStatus(up) };
+    });
+    const ns = { ...state, days };
+    setState(ns);
+    await save(ns);
+  }, [state, save]);
+
+  const updateNotes = useCallback(async (notes: string) => {
+    if (!state) return;
+    const curr = getCurrentDay(state.startDate);
+    const days = state.days.map((d) => d.day === curr ? { ...d, notes } : d);
+    const ns = { ...state, days };
+    setState(ns);
+    await save(ns);
+  }, [state, save]);
+
+  const setExamDate = useCallback(async (examDate: string) => {
+    if (!state) return;
+    const ns = { ...state, examDate };
+    setState(ns);
+    await save(ns);
+  }, [state, save]);
+
+  const setNotificationsEnabled = useCallback(async (notificationsEnabled: boolean) => {
+    if (!state) return;
+    const ns = { ...state, notificationsEnabled };
+    setState(ns);
+    await save(ns);
+  }, [state, save]);
+
+  const setNotificationTime = useCallback(async (notificationTime: string) => {
+    if (!state) return;
+    const ns = { ...state, notificationTime };
+    setState(ns);
+    await save(ns);
+  }, [state, save]);
+
   const currentDay = state ? getCurrentDay(state.startDate) : 0;
   const today = state?.days.find((d) => d.day === currentDay) ?? null;
-  const completedCount =
-    state?.days.filter((d) => d.status === "complete").length ?? 0;
+  const completedCount = useMemo(() => state?.days.filter((d) => d.status === "complete").length ?? 0, [state]);
+
+  const streak = useMemo(() => {
+    if (!state) return 0;
+    const curr = Math.min(currentDay, state.totalDays);
+    let count = 0;
+    for (let i = curr; i >= 1; i--) {
+      const d = state.days.find((d) => d.day === i);
+      if (d?.status === "complete") count++;
+      else break;
+    }
+    return count;
+  }, [state, currentDay]);
+
+  const level = useMemo((): Level => {
+    if (streak >= 14) return "Master";
+    if (streak >= 7) return "Disciplined";
+    if (streak >= 3) return "Focused";
+    return "Beginner";
+  }, [streak]);
+
+  const todayScore = useMemo(() => {
+    if (!today) return 0;
+    const tasks = [today.studyCompleted, today.homeworkDone, today.bodyExercise, today.jawlineExercise, today.heightExercise];
+    return Math.round((tasks.filter(Boolean).length / TOTAL_TASKS) * 100);
+  }, [today]);
+
+  const todayStatus = useMemo((): TodayStatus => {
+    if (todayScore === 100) return "on-track";
+    if (todayScore > 0) return "almost";
+    return "missed";
+  }, [todayScore]);
+
+  const examDaysLeft = useMemo(() => {
+    if (!state?.examDate) return null;
+    const exam = new Date(state.examDate);
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    exam.setHours(0, 0, 0, 0);
+    return Math.ceil((exam.getTime() - now.getTime()) / 86400000);
+  }, [state?.examDate]);
 
   return (
-    <TrackerContext.Provider
-      value={{
-        isLoading,
-        isSetupComplete,
-        totalDays: state?.totalDays ?? 0,
-        startDate: state?.startDate ?? "",
-        currentDay,
-        days: state?.days ?? [],
-        todayRecord: today,
-        completedCount,
-        setupTracker,
-        toggleStudyCompleted: () => updateTodayField("studyCompleted"),
-        toggleHomeworkDone: () => updateTodayField("homeworkDone"),
-        toggleBodyExercise: () => updateTodayField("bodyExercise"),
-        toggleJawlineExercise: () => updateTodayField("jawlineExercise"),
-        toggleHeightExercise: () => updateTodayField("heightExercise"),
-      }}
-    >
+    <TrackerContext.Provider value={{
+      isLoading,
+      isSetupComplete: state !== null,
+      totalDays: state?.totalDays ?? 0,
+      startDate: state?.startDate ?? "",
+      examDate: state?.examDate ?? "",
+      notificationsEnabled: state?.notificationsEnabled ?? false,
+      notificationTime: state?.notificationTime ?? "20:00",
+      currentDay,
+      days: state?.days ?? [],
+      todayRecord: today,
+      completedCount,
+      streak,
+      level,
+      todayScore,
+      todayStatus,
+      examDaysLeft,
+      setupTracker,
+      resetTracker,
+      toggleStudyCompleted: () => updateToday("studyCompleted"),
+      toggleHomeworkDone: () => updateToday("homeworkDone"),
+      toggleBodyExercise: () => updateToday("bodyExercise"),
+      toggleJawlineExercise: () => updateToday("jawlineExercise"),
+      toggleHeightExercise: () => updateToday("heightExercise"),
+      updateNotes,
+      setExamDate,
+      setNotificationsEnabled,
+      setNotificationTime,
+    }}>
       {children}
     </TrackerContext.Provider>
   );
@@ -215,6 +295,6 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
 
 export function useTracker(): TrackerContextType {
   const ctx = useContext(TrackerContext);
-  if (!ctx) throw new Error("useTracker must be used within TrackerProvider");
+  if (!ctx) throw new Error("useTracker must be inside TrackerProvider");
   return ctx;
 }

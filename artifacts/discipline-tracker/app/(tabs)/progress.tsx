@@ -1,65 +1,45 @@
+import { Feather } from "@expo/vector-icons";
 import React from "react";
 import {
   FlatList,
   Platform,
+  Share,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useColors } from "@/hooks/useColors";
-import { useTracker, DayRecord, DayStatus } from "@/context/TrackerContext";
+import { CalendarView } from "@/components/CalendarView";
 import { SetupModal } from "@/components/SetupModal";
+import { DayRecord, DayStatus, useTracker } from "@/context/TrackerContext";
+import { useColors } from "@/hooks/useColors";
 
 function DayRow({ item }: { item: DayRecord }) {
   const colors = useColors();
-
-  const statusConfig: Record<DayStatus, { label: string; color: string; bg: string }> = {
+  const cfg: Record<DayStatus, { label: string; color: string; bg: string }> = {
     complete: { label: "Complete", color: colors.complete, bg: colors.complete + "22" },
     partial: { label: "Partial", color: colors.partial, bg: colors.partial + "22" },
     missed: { label: "Missed", color: colors.missed, bg: colors.missed + "22" },
-    upcoming: {
-      label: "Upcoming",
-      color: colors.mutedForeground,
-      bg: colors.secondary,
-    },
+    upcoming: { label: "Upcoming", color: colors.mutedForeground, bg: colors.secondary },
   };
-  const cfg = statusConfig[item.status];
-
+  const c = cfg[item.status];
   return (
-    <View
-      style={[
-        styles.dayRow,
-        { backgroundColor: colors.card, borderColor: colors.border },
-      ]}
-    >
-      <View
-        style={[styles.dayNumBox, { backgroundColor: colors.secondary }]}
-      >
-        <Text style={[styles.dayNum, { color: colors.mutedForeground }]}>
-          {item.day}
-        </Text>
+    <View style={[styles.dayRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <View style={[styles.dayNum, { backgroundColor: colors.secondary }]}>
+        <Text style={[styles.dayNumText, { color: colors.mutedForeground }]}>{item.day}</Text>
       </View>
-
-      <View style={styles.dayMiddle}>
-        <Text style={[styles.dayLabel, { color: colors.foreground }]}>
-          Day {item.day}
-        </Text>
+      <View style={styles.dayMid}>
+        <Text style={[styles.dayTitle, { color: colors.foreground }]}>Day {item.day}</Text>
         {item.date ? (
           <Text style={[styles.dayDate, { color: colors.mutedForeground }]}>
-            {new Date(item.date + "T00:00:00").toLocaleDateString("en-IN", {
-              day: "numeric",
-              month: "short",
-            })}
+            {new Date(item.date + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
           </Text>
         ) : null}
       </View>
-
-      <View style={[styles.statusBadge, { backgroundColor: cfg.bg }]}>
-        <View style={[styles.statusDot, { backgroundColor: cfg.color }]} />
-        <Text style={[styles.statusText, { color: cfg.color }]}>
-          {cfg.label}
-        </Text>
+      <View style={[styles.badge, { backgroundColor: c.bg }]}>
+        <View style={[styles.dot, { backgroundColor: c.color }]} />
+        <Text style={[styles.badgeText, { color: c.color }]}>{c.label}</Text>
       </View>
     </View>
   );
@@ -68,11 +48,20 @@ function DayRow({ item }: { item: DayRecord }) {
 export default function ProgressScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { isSetupComplete, days, completedCount, totalDays, currentDay } =
-    useTracker();
+  const { isSetupComplete, days, completedCount, totalDays, currentDay, startDate, streak } = useTracker();
 
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
+
+  const handleExport = async () => {
+    const lines = days
+      .filter((d) => d.day <= Math.min(currentDay, totalDays))
+      .map((d) => `Day ${d.day} (${d.date}): ${d.status.charAt(0).toUpperCase() + d.status.slice(1)}`);
+    const text = `Discipline Tracker – Class 10\nProgress Report\n\n${completedCount}/${totalDays} days completed\nCurrent streak: ${streak} days\n\n${lines.join("\n")}`;
+    try {
+      await Share.share({ message: text });
+    } catch {}
+  };
 
   if (!isSetupComplete) {
     return (
@@ -84,8 +73,9 @@ export default function ProgressScreen() {
 
   const partialCount = days.filter((d) => d.status === "partial").length;
   const missedCount = days.filter((d) => d.status === "missed").length;
-  const completionPct =
-    totalDays > 0 ? Math.round((completedCount / totalDays) * 100) : 0;
+  const pct = totalDays > 0 ? Math.round((completedCount / totalDays) * 100) : 0;
+
+  const last7 = days.filter((d) => d.day >= Math.max(1, Math.min(currentDay, totalDays) - 6) && d.day <= Math.min(currentDay, totalDays));
 
   return (
     <FlatList
@@ -93,222 +83,139 @@ export default function ProgressScreen() {
       keyExtractor={(item) => item.day.toString()}
       showsVerticalScrollIndicator={false}
       style={[styles.screen, { backgroundColor: colors.background }]}
-      contentContainerStyle={[
-        styles.content,
-        { paddingTop: topPad + 16, paddingBottom: bottomPad + 90 },
-      ]}
+      contentContainerStyle={[styles.content, { paddingTop: topPad + 12, paddingBottom: bottomPad + 90 }]}
+      ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
       ListHeaderComponent={
         <View>
-          <Text style={[styles.screenLabel, { color: colors.mutedForeground }]}>
-            {Math.min(currentDay, totalDays)} of {totalDays} days tracked
-          </Text>
-          <Text style={[styles.title, { color: colors.foreground }]}>
-            Progress
-          </Text>
-
-          <View
-            style={[
-              styles.summaryCard,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <View style={styles.bigStat}>
-              <Text style={[styles.bigNum, { color: colors.primary }]}>
-                {completedCount}
-                <Text style={[styles.bigTotal, { color: colors.mutedForeground }]}>
-                  {" "}/ {totalDays}
-                </Text>
+          <View style={styles.headerRow}>
+            <View>
+              <Text style={[styles.screenTag, { color: colors.mutedForeground }]}>
+                {Math.min(currentDay, totalDays)} of {totalDays} tracked
               </Text>
-              <Text style={[styles.bigLabel, { color: colors.mutedForeground }]}>
-                days completed
-              </Text>
+              <Text style={[styles.screenTitle, { color: colors.foreground }]}>Progress</Text>
             </View>
-
-            <View
-              style={[styles.progressBar, { backgroundColor: colors.secondary }]}
+            <TouchableOpacity
+              style={[styles.exportBtn, { backgroundColor: colors.secondary, borderColor: colors.border }]}
+              onPress={handleExport}
+              activeOpacity={0.75}
             >
-              <View
-                style={[
-                  styles.progressFill,
-                  {
-                    backgroundColor: colors.primary,
-                    width: `${completionPct}%` as unknown as number,
-                  },
-                ]}
-              />
-            </View>
+              <Feather name="share" size={16} color={colors.mutedForeground} />
+            </TouchableOpacity>
+          </View>
 
-            <View style={styles.miniStats}>
-              <View style={styles.miniStat}>
-                <View
-                  style={[styles.miniDot, { backgroundColor: colors.complete }]}
-                />
-                <Text
-                  style={[styles.miniNum, { color: colors.complete }]}
-                >
-                  {completedCount}
-                </Text>
-                <Text
-                  style={[styles.miniLabel, { color: colors.mutedForeground }]}
-                >
-                  Complete
-                </Text>
-              </View>
-              <View style={styles.miniStat}>
-                <View
-                  style={[styles.miniDot, { backgroundColor: colors.partial }]}
-                />
-                <Text
-                  style={[styles.miniNum, { color: colors.partial }]}
-                >
-                  {partialCount}
-                </Text>
-                <Text
-                  style={[styles.miniLabel, { color: colors.mutedForeground }]}
-                >
-                  Partial
-                </Text>
-              </View>
-              <View style={styles.miniStat}>
-                <View
-                  style={[styles.miniDot, { backgroundColor: colors.missed }]}
-                />
-                <Text
-                  style={[styles.miniNum, { color: colors.missed }]}
-                >
-                  {missedCount}
-                </Text>
-                <Text
-                  style={[styles.miniLabel, { color: colors.mutedForeground }]}
-                >
-                  Missed
-                </Text>
-              </View>
+          {/* Big stat card */}
+          <View style={[styles.bigCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={styles.bigStat}>
+              <Text style={[styles.bigNum, { color: colors.primary }]}>{completedCount}</Text>
+              <Text style={[styles.bigSlash, { color: colors.mutedForeground }]}>/{totalDays}</Text>
+            </View>
+            <Text style={[styles.bigLabel, { color: colors.mutedForeground }]}>days completed</Text>
+            <View style={[styles.progressBar, { backgroundColor: colors.track }]}>
+              <View style={[styles.progressFill, { width: `${pct}%` as any, backgroundColor: colors.primary }]} />
+            </View>
+            <View style={styles.statsRow}>
+              {[
+                { label: "Complete", val: completedCount, color: colors.complete },
+                { label: "Partial", val: partialCount, color: colors.partial },
+                { label: "Missed", val: missedCount, color: colors.missed },
+              ].map((s) => (
+                <View key={s.label} style={styles.statItem}>
+                  <Text style={[styles.statVal, { color: s.color }]}>{s.val}</Text>
+                  <Text style={[styles.statLbl, { color: colors.mutedForeground }]}>{s.label}</Text>
+                </View>
+              ))}
             </View>
           </View>
 
-          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
-            Day-by-Day
-          </Text>
+          {/* Weekly summary */}
+          {last7.length > 0 && (
+            <View style={[styles.weekCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Last 7 Days</Text>
+              <View style={styles.weekDots}>
+                {last7.map((d) => {
+                  const dotColor =
+                    d.status === "complete" ? colors.complete
+                    : d.status === "partial" ? colors.partial
+                    : d.status === "missed" ? colors.missed
+                    : colors.track;
+                  return (
+                    <View key={d.day} style={styles.weekDotCol}>
+                      <View style={[styles.weekDot, { backgroundColor: dotColor }]} />
+                      <Text style={[styles.weekDotDay, { color: colors.mutedForeground }]}>{d.day}</Text>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
+          {/* Calendar */}
+          <CalendarView days={days} startDate={startDate} totalDays={totalDays} />
+
+          <Text style={[styles.sectionTitle, { color: colors.foreground, marginBottom: 12 }]}>Day by Day</Text>
         </View>
       }
       renderItem={({ item }) => <DayRow item={item} />}
-      ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
     />
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-  },
-  content: {
-    paddingHorizontal: 20,
-  },
-  screenLabel: {
-    fontSize: 13,
-    fontFamily: "Inter_500Medium",
-    letterSpacing: 0.5,
-    textTransform: "uppercase",
-    marginBottom: 4,
-  },
-  title: {
-    fontSize: 28,
-    fontFamily: "Inter_700Bold",
-    marginBottom: 24,
-  },
-  summaryCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 20,
-    marginBottom: 28,
-  },
-  bigStat: {
-    alignItems: "center",
+  screen: { flex: 1 },
+  content: { paddingHorizontal: 20 },
+  headerRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
     marginBottom: 16,
   },
-  bigNum: {
-    fontSize: 48,
-    fontFamily: "Inter_700Bold",
-    lineHeight: 56,
-  },
-  bigTotal: {
-    fontSize: 28,
-    fontFamily: "Inter_400Regular",
-  },
-  bigLabel: {
-    fontSize: 14,
-    fontFamily: "Inter_400Regular",
-    marginTop: 4,
-  },
-  progressBar: {
-    height: 8,
-    borderRadius: 4,
-    overflow: "hidden",
-    marginBottom: 20,
-  },
-  progressFill: {
-    height: "100%",
-    borderRadius: 4,
-  },
-  miniStats: {
-    flexDirection: "row",
-    justifyContent: "space-around",
-  },
-  miniStat: {
+  screenTag: { fontSize: 12, fontFamily: "Inter_500Medium", letterSpacing: 0.4, marginBottom: 3 },
+  screenTitle: { fontSize: 26, fontFamily: "Inter_700Bold" },
+  exportBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
     alignItems: "center",
-    gap: 4,
+    justifyContent: "center",
   },
-  miniDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  miniNum: {
-    fontSize: 20,
-    fontFamily: "Inter_700Bold",
-  },
-  miniLabel: {
-    fontSize: 12,
-    fontFamily: "Inter_400Regular",
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontFamily: "Inter_600SemiBold",
-    marginBottom: 12,
-  },
+  bigCard: { borderRadius: 20, borderWidth: 1, padding: 22, marginBottom: 14 },
+  bigStat: { flexDirection: "row", alignItems: "flex-end" },
+  bigNum: { fontSize: 56, fontFamily: "Inter_700Bold", lineHeight: 60 },
+  bigSlash: { fontSize: 28, fontFamily: "Inter_400Regular", marginBottom: 6, marginLeft: 4 },
+  bigLabel: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 2, marginBottom: 16 },
+  progressBar: { height: 8, borderRadius: 4, overflow: "hidden", marginBottom: 18 },
+  progressFill: { height: "100%", borderRadius: 4 },
+  statsRow: { flexDirection: "row", justifyContent: "space-around" },
+  statItem: { alignItems: "center" },
+  statVal: { fontSize: 22, fontFamily: "Inter_700Bold" },
+  statLbl: { fontSize: 11, fontFamily: "Inter_400Regular", marginTop: 2 },
+  weekCard: { borderRadius: 16, borderWidth: 1, padding: 16, marginBottom: 14 },
+  sectionTitle: { fontSize: 16, fontFamily: "Inter_600SemiBold" },
+  weekDots: { flexDirection: "row", gap: 6, marginTop: 12, flexWrap: "wrap" },
+  weekDotCol: { alignItems: "center", gap: 4 },
+  weekDot: { width: 28, height: 28, borderRadius: 8 },
+  weekDotDay: { fontSize: 10, fontFamily: "Inter_500Medium" },
   dayRow: {
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1,
     padding: 14,
     gap: 12,
   },
-  dayNumBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+  dayNum: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
     alignItems: "center",
     justifyContent: "center",
   },
-  dayNum: {
-    fontSize: 14,
-    fontFamily: "Inter_700Bold",
-  },
-  dayMiddle: {
-    flex: 1,
-  },
-  dayLabel: {
-    fontSize: 14,
-    fontFamily: "Inter_600SemiBold",
-  },
-  dayDate: {
-    fontSize: 12,
-    fontFamily: "Inter_400Regular",
-    marginTop: 2,
-  },
-  statusBadge: {
+  dayNumText: { fontSize: 14, fontFamily: "Inter_700Bold" },
+  dayMid: { flex: 1 },
+  dayTitle: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
+  dayDate: { fontSize: 12, fontFamily: "Inter_400Regular", marginTop: 1 },
+  badge: {
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 10,
@@ -316,13 +223,6 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     gap: 5,
   },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  statusText: {
-    fontSize: 12,
-    fontFamily: "Inter_600SemiBold",
-  },
+  dot: { width: 6, height: 6, borderRadius: 3 },
+  badgeText: { fontSize: 11, fontFamily: "Inter_600SemiBold" },
 });

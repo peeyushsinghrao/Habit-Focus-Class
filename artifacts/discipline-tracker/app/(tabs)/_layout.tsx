@@ -3,14 +3,10 @@ import { Tabs } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import React from "react";
 import { Platform, StyleSheet, View } from "react-native";
-import { useColorScheme } from "react-native";
-
 import { useColors } from "@/hooks/useColors";
 
 export default function TabLayout() {
   const colors = useColors();
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === "dark";
   const isIOS = Platform.OS === "ios";
   const isWeb = Platform.OS === "web";
 
@@ -30,19 +26,13 @@ export default function TabLayout() {
         },
         tabBarBackground: () =>
           isIOS ? (
-            <BlurView
-              intensity={80}
-              tint="dark"
-              style={StyleSheet.absoluteFill}
-            />
+            <BlurView intensity={80} tint="dark" style={StyleSheet.absoluteFill} />
           ) : isWeb ? (
-            <View
-              style={[StyleSheet.absoluteFill, { backgroundColor: colors.card }]}
-            />
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.card }]} />
           ) : null,
         tabBarLabelStyle: {
           fontFamily: "Inter_500Medium",
-          fontSize: 11,
+          fontSize: 10,
           marginBottom: isWeb ? 0 : 2,
         },
       }}
@@ -51,36 +41,35 @@ export default function TabLayout() {
         name="index"
         options={{
           title: "Home",
-          tabBarIcon: ({ color, size }) => (
-            <Feather name="home" size={size ?? 22} color={color} />
-          ),
+          tabBarIcon: ({ color, size }) => <Feather name="home" size={size ?? 22} color={color} />,
         }}
       />
       <Tabs.Screen
         name="study"
         options={{
           title: "Study",
-          tabBarIcon: ({ color, size }) => (
-            <Feather name="book-open" size={size ?? 22} color={color} />
-          ),
+          tabBarIcon: ({ color, size }) => <Feather name="book-open" size={size ?? 22} color={color} />,
         }}
       />
       <Tabs.Screen
         name="fitness"
         options={{
           title: "Fitness",
-          tabBarIcon: ({ color, size }) => (
-            <Feather name="activity" size={size ?? 22} color={color} />
-          ),
+          tabBarIcon: ({ color, size }) => <Feather name="zap" size={size ?? 22} color={color} />,
         }}
       />
       <Tabs.Screen
         name="progress"
         options={{
           title: "Progress",
-          tabBarIcon: ({ color, size }) => (
-            <Feather name="bar-chart-2" size={size ?? 22} color={color} />
-          ),
+          tabBarIcon: ({ color, size }) => <Feather name="bar-chart-2" size={size ?? 22} color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="settings"
+        options={{
+          title: "Settings",
+          tabBarIcon: ({ color, size }) => <Feather name="settings" size={size ?? 22} color={color} />,
         }}
       />
     </Tabs>
